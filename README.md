@@ -28,3 +28,11 @@ render.
 
 Run `python main.py` to enter a job role and open those filtered results using
 the saved `auth.json` session. Press Enter in the terminal to close the browser.
+
+## Post text extraction
+
+Use `extractor.extract_contact_details(text)` to get unique email addresses
+and phone numbers, and `extractor.extract_hiring_role(text, fallback_role)` to
+select the most relevant hiring/experience line from a post. In the post
+processing loop, call `main.expand_post(post_locator)` before reading the post
+text; it handles either “See more” or “More” controls.
