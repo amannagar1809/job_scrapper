@@ -16,16 +16,21 @@ COLLECTION_NAME = os.getenv("COLLECTION_NAME", "hiring_posts")
 @lru_cache(maxsize=1)
 def _get_collection():
     collection = MongoClient(MONGO_URI)[DB_NAME][COLLECTION_NAME]
+    # Drop old indexes if they exist to avoid conflict with updated partial filters
+    for idx_name in ("unique_author_email", "unique_author_mobile"):
+        if idx_name in collection.index_information():
+            collection.drop_index(idx_name)
+
     collection.create_index(
         [("post_author", ASCENDING), ("email_ids", ASCENDING)],
         unique=True,
-        partialFilterExpression={"email_ids": {"$type": "array"}},
+        partialFilterExpression={"email_ids": {"$exists": True, "$gt": []}},
         name="unique_author_email",
     )
     collection.create_index(
         [("post_author", ASCENDING), ("mobile_numbers", ASCENDING)],
         unique=True,
-        partialFilterExpression={"mobile_numbers": {"$type": "array"}},
+        partialFilterExpression={"mobile_numbers": {"$exists": True, "$gt": []}},
         name="unique_author_mobile",
     )
     return collection
