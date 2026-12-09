@@ -25,3 +25,6 @@ At the start of a scraping session, call
 page and requested role. It opens Posts results sorted by Top Match for the past
 24 hours, waits for the results feed, and allows four seconds for cards to
 render.
+
+Run `python main.py` to enter a job role and open those filtered results using
+the saved `auth.json` session. Press Enter in the terminal to close the browser.
