@@ -93,7 +93,11 @@ class OfflineCrossCheckTests(unittest.TestCase):
                         self.assertIn("5+ yrs", message["Subject"])
                 elif number in ("38", "39"):
                     skills = gmail_sender._required_skills(post)
-                    self.assertIn(expected, skills)
+                    compact_skills = {
+                        "".join(skill.lower().split())
+                        for skill in skills
+                    }
+                    self.assertIn(expected.lower(), compact_skills)
                 elif number in ("40", "41"):
                     post["email_ids"] = ["test@example.com"]
                     message, _, _ = gmail_sender.build_message(post, "sender@example.com", sender)

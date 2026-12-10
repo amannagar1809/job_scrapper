@@ -50,9 +50,15 @@ class GmailApiTests(unittest.TestCase):
 
 class ResumeUploadTests(unittest.TestCase):
     def test_detects_role_label_from_resume_filename(self):
-        self.assertIn("ServiceNow", api._detect_role_labels("Rohit_5yrs_ServiceNow.pdf"))
-        self.assertIn("Gen AI", api._detect_role_labels("Aman_6yrs_GenAI.pdf"))
-        self.assertIn("Java Full Stack", api._detect_role_labels("Rohit_7yrs_Java_Fullstack.pdf"))
+        compact = lambda label: "".join(label.lower().split())
+        service_now = api._detect_role_labels("Rohit_5yrs_ServiceNow.pdf")
+        gen_ai = api._detect_role_labels("Aman_6yrs_GenAI.pdf")
+        java_full = api._detect_role_labels("Rohit_7yrs_Java_Fullstack.pdf")
+        mern = api._detect_role_labels("Aman_4yrs_MERN.pdf")
+        self.assertIn("servicenow", {compact(label) for label in service_now})
+        self.assertIn("genai", {compact(label) for label in gen_ai})
+        self.assertIn("javafullstack", {compact(label) for label in java_full})
+        self.assertIn("mern", {compact(label) for label in mern})
 
     def test_detects_experience_from_filename(self):
         self.assertEqual(api._detect_experience_years("Rohit_3yr.pdf"), 3)

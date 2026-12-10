@@ -1,5 +1,6 @@
 from functools import lru_cache
 import os
+import re
 from pathlib import Path
 
 from bson import ObjectId
@@ -131,9 +132,20 @@ def _get_resumes_collection():
 
 
 def upsert_resume(resume: dict) -> bool:
-    """Add or replace the resume for an experience level."""
+    """Add or replace a resume for an experience and role combination."""
+    role_labels = resume.get("role_labels") or []
+    if role_labels:
+        match = {
+            "experience_years": resume["experience_years"],
+            "role_labels": {"$all": role_labels},
+        }
+    else:
+        match = {
+            "experience_years": resume["experience_years"],
+            "filename": resume["filename"],
+        }
     result = _get_resumes_collection().update_one(
-        {"experience_years": resume["experience_years"]},
+        match,
         {"$set": resume},
         upsert=True,
     )
@@ -147,9 +159,42 @@ def find_resume_by_experience(
     """Return only a resume matching both experience and role label."""
     if not role_labels:
         return None
-    return _get_resumes_collection().find_one(
-        {
-            "experience_years": experience_years,
-            "role_labels": {"$in": role_labels},
-        }
-    )
+
+    def normalize(value: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "", str(value).lower())
+
+    def labels_match(stored: list[str], requested: list[str]) -> bool:
+        stored_normalized = [normalize(label) for label in stored]
+        requested_normalized = [normalize(label) for label in requested]
+        for stored_label in stored_normalized:
+            for requested_label in requested_normalized:
+                if (
+                    stored_label == requested_label
+                    or stored_label in requested_label
+                    or requested_label in stored_label
+                ):
+                    return True
+        return False
+
+    for resume in _get_resumes_collection().find(
+        {"experience_years": experience_years}
+    ):
+        stored_labels = resume.get("role_labels")
+        if isinstance(stored_labels, list) and stored_labels:
+            if labels_match(stored_labels, role_labels):
+                return resume
+            continue
+
+        filename_text = " ".join(
+            str(resume.get(key, ""))
+            for key in ("original_filename", "filename")
+        ).lower()
+        filename_text = normalize(filename_text)
+        derived_labels = [
+            normalize(label)
+            for label in role_labels
+            if normalize(label) in filename_text
+        ]
+        if derived_labels:
+            return resume
+    return None

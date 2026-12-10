@@ -124,25 +124,25 @@ def _parse_role_mapping(raw_mapping: str | None) -> dict[str, list[str]]:
 
 
 def _detect_role_labels(filename: str) -> list[str]:
-    name = re.sub(r"[^a-z0-9]+", " ", filename.lower())
-    labels: list[str] = []
-    patterns = (
-        ("servicenow", "ServiceNow"),
-        ("gen ai", "Gen AI"),
-        ("genai", "Gen AI"),
-        ("generative ai", "Gen AI"),
-        ("java full stack", "Java Full Stack"),
-        ("java fullstack", "Java Full Stack"),
-        ("mern", "MERN Full Stack"),
-        ("full stack", "Full Stack"),
-        ("fullstack", "Full Stack"),
-        ("java", "Java"),
+    name = Path(filename).stem
+    experience_match = re.search(
+        r"(?:[_\s-]*)(\d+\s*(?:yrs?|years?|yr))",
+        name,
+        re.I,
     )
-    for pattern, label in patterns:
-        if re.search(rf"\b{re.escape(pattern)}\b", f" {name} "):
-            if label not in labels:
-                labels.append(label)
-    return labels
+    if experience_match:
+        tail = name[experience_match.end():].strip(" _.-")
+    else:
+        tail = name
+
+    tail = re.sub(r"\b(?:docx|pdf)\b", "", tail, flags=re.I)
+    tail = re.sub(r"[_\-.]+", " ", tail)
+    tail = re.sub(r"\bfullstack\b", "Full Stack", tail, flags=re.I)
+    tail = " ".join(tail.split())
+    if not tail:
+        return []
+
+    return [tail]
 
 
 async def _save_resume_file(
@@ -160,7 +160,15 @@ async def _save_resume_file(
 
     resume_directory = Path("uploads") / "resumes"
     resume_directory.mkdir(parents=True, exist_ok=True)
-    stored_filename = f"{experience_years}yrs.pdf"
+    if role_labels:
+        role_slug = re.sub(
+            r"[^a-z0-9]+",
+            "_",
+            role_labels[0].lower(),
+        ).strip("_")
+        stored_filename = f"{experience_years}yrs_{role_slug}.pdf"
+    else:
+        stored_filename = f"{experience_years}yrs.pdf"
     stored_path = resume_directory / stored_filename
     stored_path.write_bytes(content)
 

@@ -99,52 +99,118 @@ def _required_skills(post: dict[str, Any], limit: int = 8) -> list[str]:
     if not text:
         return []
 
-    known_skills = (
-        "ServiceNow", "Gen AI", "Generative AI", "MERN", "MEAN", "React",
-        "React.js", "Node.js", "Angular", "Vue.js", "Next.js", "JavaScript",
-        "TypeScript", "Python", "Django", "Flask", "FastAPI", "Java",
-        "Spring Boot", "PHP", "Laravel", "Ruby", "Rails", "Golang", "Go",
-        "Rust", "C#", ".NET", "Kotlin", "Swift", "SQL", "MySQL", "PostgreSQL",
-        "MongoDB", "Redis", "Firebase", "GraphQL", "REST API", "Microservices",
-        "Docker", "Kubernetes", "DevOps", "CI/CD", "Git", "GitHub", "GitLab",
-        "AWS", "Azure", "Google Cloud", "Linux", "HTML", "CSS", "SASS",
-        "Tailwind CSS", "Bootstrap", "Android", "React Native", "Flutter",
-        "Machine Learning", "Artificial Intelligence", "TensorFlow",
-        "Cybersecurity", "Selenium", "Cypress", "Jest", "Agile", "Scrum",
-        "SAP", "Salesforce", "Jira",
+    stopwords = {
+        "a", "an", "and", "are", "at", "be", "for", "from", "hiring", "in",
+        "is", "of", "on", "or", "required", "role", "the", "to", "with",
+        "years", "year", "yrs", "experience", "developer", "engineer",
+        "analyst", "architect", "consultant", "remote", "contract",
+        "location", "mode", "exp", "full", "stack", "fullstack",
+    }
+    candidates: list[str] = []
+
+    for hashtag in re.findall(r"(?<!\w)#([a-z0-9][a-z0-9._+-]*)", text, re.I):
+        label = hashtag.replace("_", " ").replace("-", " ").strip()
+        label = re.sub(r"\b(100daysofcode|codenewbie|codinglife|devlife)\b", "", label, flags=re.I)
+        label = " ".join(label.split())
+        if len(label) >= 2:
+            candidates.append(label)
+
+    generic_stopwords = stopwords | {
+        "hiring", "position", "vacancy", "opportunity", "drop", "resume",
+        "profile", "send", "email", "remote", "location", "visa", "rate",
+        "contract", "employment", "work", "mode", "company", "team",
+        "required", "requirement", "requirements", "urgent", "c2c",
+    }
+    words = re.findall(r"[A-Za-z][A-Za-z0-9+#.-]*", text)
+    for word in words:
+        normalized = re.sub(r"[^a-zA-Z0-9+#.-]", "", word).strip("._")
+        if (
+            len(normalized) >= 2
+            and normalized.lower() not in generic_stopwords
+        ):
+            candidates.append(normalized)
+
+    role_text = " ".join(
+        str(post.get(key, "")).strip()
+        for key in ("searched_role", "hiring_role", "job_title")
+        if isinstance(post.get(key), str) and str(post.get(key)).strip()
     )
-    normalized = re.sub(r"[^a-zA-Z0-9+#.]+", " ", text.lower())
-    skills: list[str] = []
-    for skill in known_skills:
-        pattern = r"(?<![a-z0-9])" + re.escape(skill.lower()) + r"(?![a-z0-9])"
-        if re.search(pattern, normalized):
-            skills.append(skill)
-        if len(skills) >= limit:
+    role_text = re.sub(r"(?<![A-Z])([A-Z]+)", r" \1", role_text)
+    words = re.findall(r"[A-Za-z][A-Za-z0-9+#.-]*", role_text)
+    cleaned_words = []
+    for word in words:
+        normalized = re.sub(r"[^a-zA-Z0-9+#.-]", "", word).strip("._")
+        if normalized and normalized.lower() not in stopwords:
+            cleaned_words.append(normalized)
+
+    for size in (3, 2, 1):
+        for index in range(len(cleaned_words) - size + 1):
+            phrase = " ".join(cleaned_words[index:index + size]).strip()
+            if len(phrase) >= 3 and phrase.lower() not in stopwords:
+                candidates.append(phrase)
+
+    deduplicated = []
+    seen = set()
+    for candidate in candidates:
+        key = re.sub(r"[^a-z0-9]+", " ", candidate.lower()).strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        deduplicated.append(candidate)
+        if len(deduplicated) >= limit:
             break
-    return skills
+    return deduplicated
 
 
 def _role_labels(post: dict[str, Any]) -> list[str]:
-    text = " ".join(
+    role_text = " ".join(
         str(post.get(key, "")).strip()
-        for key in ("searched_role", "job_title", "hiring_role", "full_post_text")
+        for key in ("searched_role", "job_title", "hiring_role")
         if isinstance(post.get(key), str) and str(post.get(key)).strip()
-    ).lower()
+    )
     labels: list[str] = []
 
-    if re.search(r"\bjava\s*(?:full\s*stack|fullstack)\b", text):
-        return ["Java Full Stack"]
-    if re.search(r"\bmern\b|#?mernstack", text):
-        return ["MERN Full Stack"]
-    if re.search(r"\bfull\s*stack\b|fullstack", text):
-        return ["Full Stack"]
-    if re.search(r"\bservice\s*now\b|#?\bservicenow\b", text):
-        return ["ServiceNow"]
-    if re.search(r"\bgen\s*(?:ai|erative\s*ai)\b|generative\s*ai", text):
-        return ["Gen AI"]
-    if re.search(r"\bjava\b", text):
-        return ["Java"]
-    return labels
+    for hashtag in re.findall(r"(?<!\w)#([a-z0-9][a-z0-9._+-]*)", role_text, re.I):
+        label = hashtag.replace("_", " ").replace("-", " ").strip()
+        label = re.sub(r"\bdeveloper|engineer|analyst|architect|consultant|hiring|jobs?\b",
+                       "", label, flags=re.I)
+        label = " ".join(label.split())
+        if len(label) >= 2:
+            labels.append(label)
+
+    for field in ("searched_role", "job_title", "hiring_role", "full_post_text"):
+        value = post.get(field)
+        if not isinstance(value, str):
+            continue
+        if field == "full_post_text":
+            value = value[:400]
+        value = re.sub(r"#([a-z0-9][a-z0-9._+-]*)", r"\1", value, flags=re.I)
+        words = re.findall(r"[A-Za-z][A-Za-z0-9+#.-]*", value)
+        stopwords = {
+            "a", "an", "and", "for", "hiring", "in", "is", "of", "on", "or",
+            "remote", "role", "the", "to", "with", "years", "year", "yrs",
+            "experience", "job", "contract", "location", "required",
+        }
+        cleaned = [word for word in words if word.lower() not in stopwords]
+        phrase = " ".join(cleaned).strip()
+        phrase = re.sub(
+            r"\b(?:developer|engineer|analyst|architect|consultant|position)\b.*$",
+            "",
+            phrase,
+            flags=re.I,
+        ).strip()
+        if len(phrase) >= 2:
+            labels.append(phrase)
+
+    deduplicated = []
+    seen = set()
+    for label in labels:
+        key = re.sub(r"[^a-z0-9]+", " ", label.lower()).strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        deduplicated.append(label)
+    return deduplicated[:20]
 
 
 def _experience_years(post: dict[str, Any]) -> int | None:

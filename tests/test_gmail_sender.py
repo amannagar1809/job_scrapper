@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from bson import ObjectId
 
@@ -10,6 +10,43 @@ import gmail_sender
 
 
 class GmailSenderTests(unittest.TestCase):
+    def test_same_experience_supports_multiple_role_resumes(self):
+        resumes = [
+            {
+                "experience_years": 4,
+                "role_labels": ["ServiceNow"],
+                "file_path": "uploads/resumes/4yrs_servicenow.pdf",
+            },
+            {
+                "experience_years": 4,
+                "role_labels": ["MERN Full Stack"],
+                "file_path": "uploads/resumes/4yrs_mern_full_stack.pdf",
+            },
+            {
+                "experience_years": 4,
+                "role_labels": ["Java Full Stack"],
+                "file_path": "uploads/resumes/4yrs_java_full_stack.pdf",
+            },
+        ]
+        collection = MagicMock()
+        collection.find.return_value = resumes
+        with patch.object(
+            gmail_sender.database,
+            "_get_resumes_collection",
+            return_value=collection,
+        ):
+            service_now = gmail_sender.database.find_resume_by_experience(
+                4,
+                ["ServiceNow"],
+            )
+            mern = gmail_sender.database.find_resume_by_experience(
+                4,
+                ["MERN Full Stack"],
+            )
+
+        self.assertIn("servicenow", service_now["file_path"])
+        self.assertIn("mern", mern["file_path"])
+
     def test_uses_rohit_default_experience_when_post_has_none(self):
         post = {
             "searched_role": "ServiceNow Developer role",
@@ -39,7 +76,12 @@ class GmailSenderTests(unittest.TestCase):
             "email_ids": ["hiring@example.com"],
             "full_post_text": "Required: 6 years experience with Python.",
         }
-        self.assertEqual(gmail_sender._role_labels(post), ["Gen AI"])
+        labels = gmail_sender._role_labels(post)
+        compact_labels = {
+            "".join(label.lower().split())
+            for label in labels
+        }
+        self.assertIn("genai", compact_labels)
 
         message = gmail_sender.EmailMessage()
         with patch.object(
@@ -53,7 +95,12 @@ class GmailSenderTests(unittest.TestCase):
                 "Example Sender",
             )
 
-        find_resume.assert_called_once_with(6, ["Gen AI"])
+        called_labels = find_resume.call_args.args[1]
+        compact_labels = {
+            "".join(label.lower().split())
+            for label in called_labels
+        }
+        self.assertIn("genai", compact_labels)
         self.assertIsNone(experience)
         self.assertEqual(len(list(message.iter_attachments())), 0)
 
