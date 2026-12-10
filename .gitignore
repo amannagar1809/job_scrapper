@@ -1,3 +1,5 @@
 .env
 auth.json
 uploads/
+__pycache__/
+*.py[cod]
