@@ -2,6 +2,7 @@ from functools import lru_cache
 import os
 from pathlib import Path
 
+from bson import ObjectId
 from dotenv import load_dotenv
 from pymongo import ASCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
@@ -30,6 +31,9 @@ def _get_today_collection_name() -> str:
         now = datetime.now()
     # %d gives '10', %B gives 'December', %Y gives '2026'
     return now.strftime("%d %B %Y").lstrip("0")
+COLLECTION_NAME = os.getenv("COLLECTION_NAME", "hiring_posts")
+RESUMES_COLLECTION_NAME = os.getenv("RESUMES_COLLECTION_NAME", "resumes")
+
 
 @lru_cache(maxsize=1)
 def _get_collection(COLLECTION_NAME: str):
@@ -70,3 +74,57 @@ def save_post(data: dict) -> bool:
     except DuplicateKeyError:
         return False
     return True
+
+
+def find_post_by_id(post_id: ObjectId) -> dict | None:
+    """Return one saved hiring post by its MongoDB ObjectId."""
+    return _get_collection().find_one({"_id": post_id})
+
+
+def find_unsent_posts(limit: int = 10) -> list[dict]:
+    """Return unsent hiring posts from the configured MongoDB collection."""
+    return list(
+        _get_collection()
+        .find({"status": {"$ne": True}})
+        .sort("scraped_at", -1)
+        .limit(limit)
+    )
+
+
+def mark_post_status(post_id: ObjectId, status: bool) -> bool:
+    """Update a hiring-post status after or while processing it."""
+    result = _get_collection().update_one(
+        {"_id": post_id},
+        {"$set": {"status": status}},
+    )
+    return result.modified_count == 1
+
+
+@lru_cache(maxsize=1)
+def _get_resumes_collection():
+    return MongoClient(MONGO_URI)[DB_NAME][RESUMES_COLLECTION_NAME]
+
+
+def upsert_resume(resume: dict) -> bool:
+    """Add or replace the resume for an experience level."""
+    result = _get_resumes_collection().update_one(
+        {"experience_years": resume["experience_years"]},
+        {"$set": resume},
+        upsert=True,
+    )
+    return result.acknowledged
+
+
+def find_resume_by_experience(
+    experience_years: int,
+    role_labels: list[str] | None = None,
+) -> dict | None:
+    """Return only a resume matching both experience and role label."""
+    if not role_labels:
+        return None
+    return _get_resumes_collection().find_one(
+        {
+            "experience_years": experience_years,
+            "role_labels": {"$in": role_labels},
+        }
+    )

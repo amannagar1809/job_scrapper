@@ -1,3 +1,6 @@
 playwright
 pymongo
 python-dotenv
+fastapi
+uvicorn
+python-multipart
