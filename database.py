@@ -36,8 +36,9 @@ RESUMES_COLLECTION_NAME = os.getenv("RESUMES_COLLECTION_NAME", "resumes")
 
 
 @lru_cache(maxsize=1)
-def _get_collection(COLLECTION_NAME: str):
-    collection = MongoClient(MONGO_URI)[DB_NAME][COLLECTION_NAME]
+def _get_collection(collection_name: str | None = None):
+    collection_name = collection_name or _get_today_collection_name()
+    collection = MongoClient(MONGO_URI)[DB_NAME][collection_name]
     # Drop old indexes if they exist to avoid conflict with updated partial filters
     for idx_name in ("unique_author_email", "unique_author_mobile"):
         if idx_name in collection.index_information():
@@ -78,26 +79,50 @@ def save_post(data: dict) -> bool:
 
 def find_post_by_id(post_id: ObjectId) -> dict | None:
     """Return one saved hiring post by its MongoDB ObjectId."""
-    return _get_collection().find_one({"_id": post_id})
+    for collection_name in dict.fromkeys(
+        (COLLECTION_NAME, _get_today_collection_name())
+    ):
+        post = _get_collection(collection_name).find_one({"_id": post_id})
+        if post is not None:
+            return post
+    return None
 
 
 def find_unsent_posts(limit: int = 10) -> list[dict]:
-    """Return unsent hiring posts from the configured MongoDB collection."""
-    return list(
-        _get_collection()
-        .find({"status": {"$ne": True}})
-        .sort("scraped_at", -1)
-        .limit(limit)
-    )
+    """Return unsent posts from configured and today's date-named collections."""
+    posts = []
+    seen_ids = set()
+    for collection_name in dict.fromkeys(
+        (_get_today_collection_name(), COLLECTION_NAME)
+    ):
+        remaining = limit - len(posts)
+        if remaining <= 0:
+            break
+        for post in (
+            _get_collection(collection_name)
+            .find({"status": {"$ne": True}})
+            .sort("scraped_at", -1)
+            .limit(remaining)
+        ):
+            post_id = post["_id"]
+            if post_id not in seen_ids:
+                seen_ids.add(post_id)
+                posts.append(post)
+    return posts
 
 
 def mark_post_status(post_id: ObjectId, status: bool) -> bool:
     """Update a hiring-post status after or while processing it."""
-    result = _get_collection().update_one(
-        {"_id": post_id},
-        {"$set": {"status": status}},
-    )
-    return result.modified_count == 1
+    for collection_name in dict.fromkeys(
+        (COLLECTION_NAME, _get_today_collection_name())
+    ):
+        result = _get_collection(collection_name).update_one(
+            {"_id": post_id},
+            {"$set": {"status": status}},
+        )
+        if result.matched_count == 1:
+            return True
+    return False
 
 
 @lru_cache(maxsize=1)
