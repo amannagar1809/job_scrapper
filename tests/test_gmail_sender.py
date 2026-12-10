@@ -10,6 +10,28 @@ import gmail_sender
 
 
 class GmailSenderTests(unittest.TestCase):
+    def test_uses_rohit_default_experience_when_post_has_none(self):
+        post = {
+            "searched_role": "ServiceNow Developer role",
+            "hiring_role": "ServiceNow Developer",
+            "full_post_text": "Hiring a ServiceNow Developer.",
+        }
+        self.assertEqual(
+            gmail_sender._effective_experience(post, "Rohit Nagar"),
+            5,
+        )
+
+    def test_uses_aman_default_experience_when_post_has_none(self):
+        post = {
+            "searched_role": "Gen AI Developer role",
+            "hiring_role": "Gen AI Developer",
+            "full_post_text": "Hiring a Gen AI Developer.",
+        }
+        self.assertEqual(
+            gmail_sender._effective_experience(post, "Aman Nagar"),
+            3,
+        )
+
     def test_role_match_is_required_for_resume_attachment(self):
         post = {
             "searched_role": "Gen AI Developer role",

@@ -53,6 +53,11 @@ require 2-Step Verification to be enabled on the Google account. The sender
 uses Gmail SMTP over SSL on port 465. Keep `.env` private and never commit or
 share the App Password. `API_KEY` protects the email-send API.
 
+If a post contains no experience requirement, sender-name fallbacks apply:
+`Rohit Nagar` uses the 5-year resume and `Aman Nagar` uses the 3-year resume.
+The fallback resume still requires a matching role label; unknown sender names
+do not receive a default resume.
+
 Start the API from the project directory:
 
 ```sh

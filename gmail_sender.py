@@ -205,6 +205,19 @@ def _sender_name(sender_name: str | None, sender_email: str) -> str:
     return clean_name
 
 
+def _default_experience_for_sender(sender_name: str) -> int | None:
+    normalized_name = re.sub(r"[^a-z0-9]+", " ", sender_name.lower()).strip()
+    if normalized_name == "rohit nagar":
+        return 5
+    if normalized_name == "aman nagar":
+        return 3
+    return None
+
+
+def _effective_experience(post: dict[str, Any], sender_name: str) -> int | None:
+    return _experience_years(post) or _default_experience_for_sender(sender_name)
+
+
 def build_message(
     post: dict[str, Any],
     sender_email: str,
@@ -233,7 +246,7 @@ def build_message(
         message["Cc"] = ", ".join(recipient_groups["cc"])
     if recipient_groups["bcc"]:
         message["Bcc"] = ", ".join(recipient_groups["bcc"])
-    experience_years = _experience_years(post)
+    experience_years = _effective_experience(post, sender_name)
     message["Subject"] = (
         f"{role} with {experience_years}+ yrs of experience"
         if experience_years is not None
@@ -271,7 +284,7 @@ def _attach_resume(
     post: dict[str, Any],
     sender_name: str,
 ) -> int | None:
-    experience_years = _experience_years(post)
+    experience_years = _effective_experience(post, sender_name)
     if experience_years is None:
         return None
 
