@@ -1,6 +1,7 @@
 from functools import lru_cache
 import os
 import re
+import re
 from pathlib import Path
 
 from bson import ObjectId
@@ -155,46 +156,65 @@ def upsert_resume(resume: dict) -> bool:
 def find_resume_by_experience(
     experience_years: int,
     role_labels: list[str] | None = None,
+    job_description: str = "",
 ) -> dict | None:
-    """Return only a resume matching both experience and role label."""
-    if not role_labels:
-        return None
-
+    """Select the resume with the highest role-description match."""
     def normalize(value: str) -> str:
-        return re.sub(r"[^a-z0-9]+", "", str(value).lower())
+        value = value.lower().replace("_", " ").replace("-", " ")
+        value = re.sub(r"[^a-z0-9+.#]+", " ", value)
+        return " ".join(value.split())
 
-    def labels_match(stored: list[str], requested: list[str]) -> bool:
-        stored_normalized = [normalize(label) for label in stored]
-        requested_normalized = [normalize(label) for label in requested]
-        for stored_label in stored_normalized:
-            for requested_label in requested_normalized:
-                if (
-                    stored_label == requested_label
-                    or stored_label in requested_label
-                    or requested_label in stored_label
-                ):
-                    return True
-        return False
+    description = normalize(job_description)
+    description_tokens = set(description.split())
+    stopwords = {
+        "a", "an", "and", "for", "hiring", "in", "is", "of", "on", "or",
+        "role", "the", "to", "with", "year", "years", "yrs", "experience",
+        "developer", "engineer", "analyst", "architect", "consultant",
+    }
+    description_terms = {
+        token for token in description_tokens
+        if len(token) >= 2 and token not in stopwords
+    }
 
-    for resume in _get_resumes_collection().find(
-        {"experience_years": experience_years}
-    ):
-        stored_labels = resume.get("role_labels")
-        if isinstance(stored_labels, list) and stored_labels:
-            if labels_match(stored_labels, role_labels):
-                return resume
-            continue
-
-        filename_text = " ".join(
+    best_resume = None
+    best_score = 0
+    candidates = list(
+        _get_resumes_collection().find({"experience_years": experience_years})
+    )
+    for resume in candidates:
+        resume_parts = []
+        labels = resume.get("role_labels")
+        if isinstance(labels, list):
+            resume_parts.extend(str(label) for label in labels)
+        resume_parts.extend(
             str(resume.get(key, ""))
             for key in ("original_filename", "filename")
-        ).lower()
-        filename_text = normalize(filename_text)
-        derived_labels = [
-            normalize(label)
-            for label in role_labels
-            if normalize(label) in filename_text
-        ]
-        if derived_labels:
-            return resume
+        )
+        resume_text = normalize(" ".join(resume_parts))
+
+        score = 0
+        resume_terms = set(resume_text.split()) - stopwords
+        score += len(description_terms.intersection(resume_terms)) * 3
+
+        for label in role_labels or []:
+            compact_label = normalize(label).replace(" ", "")
+            compact_resume = resume_text.replace(" ", "")
+            if compact_label and compact_label in compact_resume:
+                score += 25
+
+        for label in role_labels or []:
+            label_text = normalize(label)
+            if len(label_text) >= 3 and label_text in description:
+                score += 15
+
+        if score > best_score:
+            best_score = score
+            best_resume = resume
+
+    if best_resume is not None:
+        return best_resume
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
     return None

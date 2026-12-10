@@ -82,15 +82,25 @@ class OfflineCrossCheckTests(unittest.TestCase):
                     self.assertIn("Java", gmail_sender._role_labels(post))
                 elif number in ("34", "35"):
                     post["email_ids"] = ["test@example.com"]
-                    message, _, _ = gmail_sender.build_message(post, "sender@example.com", sender)
+                    with patch.object(
+                        gmail_sender.database,
+                        "find_resume_by_experience",
+                        return_value=None,
+                    ):
+                        message, _, _ = gmail_sender.build_message(post, "sender@example.com", sender)
                     self.assertTrue(message["Subject"])
                 elif number in ("36", "37"):
                     post["email_ids"] = ["test@example.com"]
-                    message, _, _ = gmail_sender.build_message(post, "sender@example.com", sender)
+                    with patch.object(
+                        gmail_sender.database,
+                        "find_resume_by_experience",
+                        return_value=None,
+                    ):
+                        message, _, _ = gmail_sender.build_message(post, "sender@example.com", sender)
                     if number == "36":
                         self.assertIn("Java", message["Subject"])
                     else:
-                        self.assertIn("5+ yrs", message["Subject"])
+                        self.assertIn("5+ Years", message["Subject"])
                 elif number in ("38", "39"):
                     skills = gmail_sender._required_skills(post)
                     compact_skills = {

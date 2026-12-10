@@ -82,11 +82,14 @@ def _recipients(post: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def _job_role(post: dict[str, Any]) -> str:
-    for key in ("job_title", "hiring_role", "searched_role"):
+    for key in ("searched_role", "job_title", "hiring_role"):
         value = post.get(key)
         if isinstance(value, str) and value.strip():
             role = re.sub(r"[\x00-\x1f\x7f]+", " ", value)
-            return " ".join(role.split())[:120]
+            role = re.sub(r"#[a-zA-Z0-9._+-]+", "", role)
+            role = re.sub(r"\s+", " ", role).strip(" ,")
+            if role:
+                return role[:120]
     return "the advertised role"
 
 
@@ -284,6 +287,46 @@ def _effective_experience(post: dict[str, Any], sender_name: str) -> int | None:
     return _experience_years(post) or _default_experience_for_sender(sender_name)
 
 
+def _job_description(post: dict[str, Any]) -> str:
+    return " ".join(
+        str(post.get(key, "")).strip()
+        for key in ("searched_role", "job_title", "hiring_role", "full_post_text")
+        if isinstance(post.get(key), str) and str(post.get(key)).strip()
+    )
+
+
+def _resume_role(resume: dict[str, Any]) -> str:
+    labels = resume.get("role_labels")
+    if isinstance(labels, list):
+        labels = [str(label).strip() for label in labels if str(label).strip()]
+        if labels:
+            return labels[0][:120]
+
+    filename = str(
+        resume.get("original_filename")
+        or resume.get("filename")
+        or ""
+    )
+    stem = Path(filename).stem
+    stem = re.sub(r"(?i)\b(?:docx|pdf)\b", "", stem)
+    stem = re.sub(r"[_\-.]+", " ", stem)
+    stem = re.sub(
+        r"(?i)\b(?:[1-9]|10|11|12|1[3-9]|2[0-9])\s*(?:yrs?|years?|yr)\b",
+        "",
+        stem,
+    )
+    stem = re.sub(
+        r"\b(?:AmanNagar|RohitNagar|Aman Nagar|Rohit Nagar)\b",
+        "",
+        stem,
+        flags=re.I,
+    )
+    stem = " ".join(stem.split())
+    if stem:
+        return stem[:120]
+    return "Application"
+
+
 def build_message(
     post: dict[str, Any],
     sender_email: str,
@@ -313,33 +356,35 @@ def build_message(
     if recipient_groups["bcc"]:
         message["Bcc"] = ", ".join(recipient_groups["bcc"])
     experience_years = _effective_experience(post, sender_name)
-    message["Subject"] = (
-        f"{role} with {experience_years}+ yrs of experience"
-        if experience_years is not None
-        else f"Application for {role}"
-    )
-    required_skills = _required_skills(post)
-    experience_statement = (
-        f"I bring {experience_years}+ years of relevant experience"
-        if experience_years is not None
-        else "I have relevant hands-on experience"
-    )
-    skill_statement = (
-        f"My expertise includes {', '.join(required_skills[:-1])} and "
-        f"{required_skills[-1]}."
-        if len(required_skills) > 1
-        else f"My expertise includes {required_skills[0]}."
-        if required_skills
-        else "I bring strong experience with the core responsibilities "
-        "and technologies for this role."
-    )
+    resume_role = role
+    if experience_years is not None:
+        try:
+            resume = database.find_resume_by_experience(
+                experience_years,
+                _role_labels(post),
+                _job_description(post),
+            )
+            if resume is not None:
+                resume_role = _resume_role(resume)
+        except PyMongoError:
+            resume_role = role
+
+    if experience_years is not None:
+        message["Subject"] = (
+            f"{resume_role} - {experience_years}+ Years Experience"
+        )
+    else:
+        message["Subject"] = f"Application for {role}"
+
     message.set_content(
         f"Hello {greeting_name},\n\n"
-        f"I came across your hiring post for {role} and would be interested "
-        f"in discussing the opportunity. {experience_statement} in this domain.\n\n"
-        f"{skill_statement} I would be glad to contribute to the role while "
-        "collaborating with your team. Please let me know if my profile fits "
-        "your current requirements.\n\n"
+        f"I am writing regarding the {role} opportunity listed in your hiring post.\n\n"
+        "I am an experienced technology professional interested in contributing "
+        "to your team and adding value to the role. I have reviewed the requirements "
+        "and believe my background is relevant to this opportunity. "
+        "Please find my resume attached for your consideration.\n\n"
+        "I would appreciate the opportunity to discuss the position and learn "
+        "more about your team requirements.\n\n"
         f"Best regards,\n{sender_name}"
     )
     return message, all_recipients, recipient_groups
@@ -356,7 +401,11 @@ def _attach_resume(
 
     try:
         role_labels = _role_labels(post)
-        resume = database.find_resume_by_experience(experience_years, role_labels)
+        resume = database.find_resume_by_experience(
+            experience_years,
+            role_labels,
+            _job_description(post),
+        )
     except PyMongoError as exc:
         raise EmailSendError("MongoDB is unavailable while looking up the resume.", 503) from exc
 

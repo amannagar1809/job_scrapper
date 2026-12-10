@@ -10,6 +10,37 @@ import gmail_sender
 
 
 class GmailSenderTests(unittest.TestCase):
+    def test_selects_best_resume_from_full_job_description(self):
+        resumes = [
+            {
+                "experience_years": 6,
+                "role_labels": ["Java Developer"],
+                "original_filename": "RohitNagar_6yrs_Java.pdf",
+                "file_path": "uploads/resumes/6yrs_java.pdf",
+            },
+            {
+                "experience_years": 6,
+                "role_labels": ["ServiceNow Developer"],
+                "original_filename": "RohitNagar_6yrs_ServiceNow.pdf",
+                "file_path": "uploads/resumes/6yrs_servicenow.pdf",
+            },
+        ]
+        collection = MagicMock()
+        collection.find.return_value = resumes
+        with patch.object(
+            gmail_sender.database,
+            "_get_resumes_collection",
+            return_value=collection,
+        ):
+            resume = gmail_sender.database.find_resume_by_experience(
+                6,
+                ["Developer"],
+                "We need a ServiceNow architect with incident management "
+                "and ITSM experience.",
+            )
+
+        self.assertIn("servicenow", resume["file_path"])
+
     def test_same_experience_supports_multiple_role_resumes(self):
         resumes = [
             {
@@ -96,6 +127,7 @@ class GmailSenderTests(unittest.TestCase):
             )
 
         called_labels = find_resume.call_args.args[1]
+        self.assertIn("Required", find_resume.call_args.args[2])
         compact_labels = {
             "".join(label.lower().split())
             for label in called_labels
@@ -113,14 +145,19 @@ class GmailSenderTests(unittest.TestCase):
         experience = gmail_sender._experience_years(post)
         self.assertEqual(experience, 6)
 
-        message, _, _ = gmail_sender.build_message(
-            post,
-            "sender@example.com",
-            "Example Sender",
-        )
+        with patch.object(
+            gmail_sender.database,
+            "find_resume_by_experience",
+            return_value=None,
+        ):
+            message, _, _ = gmail_sender.build_message(
+                post,
+                "sender@example.com",
+                "Example Sender",
+            )
         self.assertEqual(
             message["Subject"],
-            "ServiceNow Developer with 6+ yrs of experience",
+            "ServiceNow Developer - 6+ Years Experience",
         )
 
     def test_uses_lower_bound_for_experience_range(self):
@@ -147,11 +184,9 @@ class GmailSenderTests(unittest.TestCase):
             "Example Sender",
         )
         content = message.get_content()
-        self.assertIn("My expertise includes", content)
-        self.assertIn("React", content)
-        self.assertIn("Node.js", content)
-        self.assertIn("MongoDB", content)
-        self.assertIn("6+ years", content)
+        self.assertIn("I am writing regarding", content)
+        self.assertIn("Please find my resume attached", content)
+        self.assertNotIn("#", content)
 
     def test_builds_message_from_mongodb_to_cc_and_bcc_fields(self):
         post = {
