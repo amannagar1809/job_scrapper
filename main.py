@@ -126,6 +126,7 @@ def run():
                                 "mobile_numbers": phones,
                                 "full_post_text": full_text,
                                 "scraped_at": datetime.now(timezone.utc),
+                                "status": False,
                             }
 
                             if database.save_post(record):

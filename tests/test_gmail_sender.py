@@ -1,0 +1,198 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from bson import ObjectId
+
+import gmail_sender
+
+
+class GmailSenderTests(unittest.TestCase):
+    def test_role_match_is_required_for_resume_attachment(self):
+        post = {
+            "searched_role": "Gen AI Developer role",
+            "hiring_role": "Gen AI Developer",
+            "email_ids": ["hiring@example.com"],
+            "full_post_text": "Required: 6 years experience with Python.",
+        }
+        self.assertEqual(gmail_sender._role_labels(post), ["Gen AI"])
+
+        message = gmail_sender.EmailMessage()
+        with patch.object(
+            gmail_sender.database,
+            "find_resume_by_experience",
+            return_value=None,
+        ) as find_resume:
+            experience = gmail_sender._attach_resume(
+                message,
+                post,
+                "Example Sender",
+            )
+
+        find_resume.assert_called_once_with(6, ["Gen AI"])
+        self.assertIsNone(experience)
+        self.assertEqual(len(list(message.iter_attachments())), 0)
+
+    def test_extracts_experience_for_subject(self):
+        post = {
+            "hiring_role": "ServiceNow Developer",
+            "full_post_text": "We need a ServiceNow Developer with 6+ years of experience.",
+            "email_ids": ["hiring@example.com"],
+        }
+        experience = gmail_sender._experience_years(post)
+        self.assertEqual(experience, 6)
+
+        message, _, _ = gmail_sender.build_message(
+            post,
+            "sender@example.com",
+            "Example Sender",
+        )
+        self.assertEqual(
+            message["Subject"],
+            "ServiceNow Developer with 6+ yrs of experience",
+        )
+
+    def test_uses_lower_bound_for_experience_range(self):
+        post = {"full_post_text": "Gen AI developer required, 4-6 years experience."}
+        self.assertEqual(gmail_sender._experience_years(post), 4)
+
+    def test_caps_experience_at_ten(self):
+        post = {"full_post_text": "Hiring for 12+ years of experience."}
+        self.assertEqual(gmail_sender._experience_years(post), 10)
+
+    def test_body_mentions_required_skills(self):
+        post = {
+            "searched_role": "MERN Fullstack Developer role",
+            "hiring_role": "Fullstack Developer",
+            "email_ids": ["hiring@example.com"],
+            "full_post_text": (
+                "Remote MERN role requiring React, Node.js, MongoDB, "
+                "REST API and Docker. Exp : 6"
+            ),
+        }
+        message, _, _ = gmail_sender.build_message(
+            post,
+            "sender@example.com",
+            "Example Sender",
+        )
+        content = message.get_content()
+        self.assertIn("My expertise includes", content)
+        self.assertIn("React", content)
+        self.assertIn("Node.js", content)
+        self.assertIn("MongoDB", content)
+        self.assertIn("6+ years", content)
+
+    def test_builds_message_from_mongodb_to_cc_and_bcc_fields(self):
+        post = {
+            "to_emails": ["Hiring@example.com", "duplicate@example.com"],
+            "cc_emails": ["cc@example.com", "duplicate@example.com"],
+            "bcc_emails": ["bcc@example.com"],
+            "hiring_role": "Senior Python Engineer",
+            "post_author": "Hiring Manager",
+        }
+
+        message, recipients, groups = gmail_sender.build_message(
+            post,
+            "sender@example.com",
+            "Example Sender",
+        )
+
+        self.assertEqual(groups["to"], ["hiring@example.com", "duplicate@example.com"])
+        self.assertEqual(groups["cc"], ["cc@example.com"])
+        self.assertEqual(groups["bcc"], ["bcc@example.com"])
+        self.assertEqual(
+            recipients,
+            [
+                "hiring@example.com",
+                "duplicate@example.com",
+                "cc@example.com",
+                "bcc@example.com",
+            ],
+        )
+        self.assertEqual(message["To"], "hiring@example.com, duplicate@example.com")
+        self.assertEqual(message["Cc"], "cc@example.com")
+        self.assertEqual(message["Bcc"], "bcc@example.com")
+        self.assertEqual(message["Subject"], "Application for Senior Python Engineer")
+        self.assertIn("Hello Hiring Manager,", message.get_content())
+
+    def test_uses_scraper_email_ids_as_to_fallback(self):
+        _, recipients, groups = gmail_sender.build_message(
+            {"email_ids": ["one@example.com", "two@example.com"]},
+            "sender@example.com",
+            "Sender",
+        )
+
+        self.assertEqual(recipients, ["one@example.com", "two@example.com"])
+        self.assertEqual(groups["to"], recipients)
+        self.assertEqual(groups["cc"], [])
+        self.assertEqual(groups["bcc"], [])
+
+    def test_sends_using_env_credentials_and_mongodb_recipients(self):
+        post_id = ObjectId("656565656565656565656565")
+        post = {
+            "email_ids": ["recipient@example.com"],
+            "searched_role": "QA Engineer",
+            "full_post_text": "The company is hiring a QA Engineer.",
+        }
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GMAIL_ADDRESS": "sender@example.com",
+                    "GMAIL_APP_PASSWORD": "abcd efgh ijkl mnop",
+                    "GMAIL_SENDER_NAME": "Example Sender",
+                },
+                clear=True,
+            ),
+            patch.object(gmail_sender.database, "find_post_by_id", return_value=post),
+            patch.object(gmail_sender.smtplib, "SMTP_SSL") as smtp_factory,
+        ):
+            smtp = smtp_factory.return_value.__enter__.return_value
+            smtp.send_message.return_value = {}
+            result = gmail_sender.send_post_email(str(post_id))
+
+        smtp.login.assert_called_once_with("sender@example.com", "abcdefghijklmnop")
+        smtp.send_message.assert_called_once()
+        message = smtp.send_message.call_args.args[0]
+        send_options = smtp.send_message.call_args.kwargs
+        self.assertEqual(send_options["to_addrs"], ["recipient@example.com"])
+        self.assertEqual(message["To"], "recipient@example.com")
+        self.assertEqual(result["post_id"], str(post_id))
+        self.assertEqual(result["subject"], "Application for QA Engineer")
+
+    def test_rejects_missing_gmail_credentials(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(gmail_sender.EmailSendError):
+                gmail_sender.send_post_email("656565656565656565656565")
+
+    def test_attaches_mapped_resume_with_clean_filename(self):
+        with tempfile.TemporaryDirectory() as directory:
+            resume_path = Path(directory) / "6yrs.pdf"
+            resume_path.write_bytes(b"%PDF-1.4 test")
+
+            post = {
+                "hiring_role": "ServiceNow Developer",
+                "full_post_text": "Required: 6+ yrs of experience.",
+            }
+            message = gmail_sender.EmailMessage()
+
+            with patch.object(
+                gmail_sender.database,
+                "find_resume_by_experience",
+                return_value={"file_path": str(resume_path)},
+            ):
+                experience = gmail_sender._attach_resume(
+                    message,
+                    post,
+                    "Rohit Nagar",
+                )
+
+        self.assertEqual(experience, 6)
+        attachment = next(message.iter_attachments())
+        self.assertEqual(attachment.get_filename(), "Rohit_Nagar_Resume.pdf")
+
+
+if __name__ == "__main__":
+    unittest.main()
