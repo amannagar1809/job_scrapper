@@ -31,7 +31,7 @@ def run_batch(limit: int = 10, dry_run: bool = False) -> dict[str, int]:
                     sender_email or "candidate@example.com",
                     sender_name,
                 )
-                experience = gmail_sender._experience_years(post)
+                experience = gmail_sender._effective_experience(post, sender_name)
                 skills = gmail_sender._required_skills(post)
                 print(
                     f"[DRY-RUN] Post {post_id}: "

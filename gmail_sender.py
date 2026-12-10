@@ -164,7 +164,7 @@ def _experience_years(post: dict[str, Any]) -> int | None:
 
     normalized = re.sub(r"\s+", " ", text.lower())
     exp_field_match = re.search(
-        r"\bexp(?:erience)?\s*[:=-]\s*([1-9]|10|11|12|1[3-9]|2[0-9])"
+        r"\bexp(?:erience)?\s*[:=-]\s*(12|11|10|2[0-9]|1[3-9]|[1-9])"
         r"\s*\+?",
         normalized,
     )
@@ -172,8 +172,8 @@ def _experience_years(post: dict[str, Any]) -> int | None:
         return min(10, int(exp_field_match.group(1)))
 
     range_match = re.search(
-        r"\b([1-9]|10|11|12|1[3-9]|2[0-9])\s*(?:-|to)\s*"
-        r"(?:[1-9]|10|11|12|1[3-9]|2[0-9])\s*\+?\s*(?:yrs?|years?)"
+        r"\b(12|11|10|2[0-9]|1[3-9]|[1-9])\s*(?:-|to)\s*"
+        r"(12|11|10|2[0-9]|1[3-9]|[1-9])\s*\+?\s*(?:yrs?|years?)"
         r"(?:\s*(?:of)?\s*experience)?",
         normalized,
     )
@@ -181,11 +181,11 @@ def _experience_years(post: dict[str, Any]) -> int | None:
         return min(10, int(range_match.group(1)))
 
     experience_patterns = (
-        r"\b([1-9]|10|11|12|1[3-9]|2[0-9])\s*\+\s*"
+        r"\b(12|11|10|2[0-9]|1[3-9]|[1-9])\s*\+\s*"
         r"(?:yrs?|years?)\b",
-        r"\b([1-9]|10|11|12|1[3-9]|2[0-9])\s*(?:yrs?|years?)\b"
+        r"\b(12|11|10|2[0-9]|1[3-9]|[1-9])\s*(?:yrs?|years?)\b"
         r"(?:\s*(?:of)?\s*experience)?",
-        r"\bexperience\b.{0,30}?\b([1-9]|10|11|12|1[3-9]|2[0-9])\s*\+?"
+        r"\bexperience\b.{0,30}?\b(12|11|10|2[0-9]|1[3-9]|[1-9])\s*\+?"
         r"\s*(?:yrs?|years?)\b",
     )
     for pattern in experience_patterns:
